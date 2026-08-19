@@ -1,0 +1,40 @@
+# 内核模块
+
+`kernel/src/` 下的模块一览(架构隔离层在 `kernel/src/arch/`)。
+
+| 模块 | 职责 |
+|---|---|
+| `main.rs` | 入口 + 启动顺序(依赖关系见注释) |
+| `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值) |
+| `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1) |
+| `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串) |
+| `entry.S` | `_start`:SIE 清零/gp 初始化/副核停车/清 BSS/设栈/早期 trap stub |
+| `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
+| `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
+| `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
+| `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
+| `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
+| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分:代码 RX/数据 RW/堆栈 RW) |
+| `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出) |
+| `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
+| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC/context_switch/frame_restore) |
+| `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 |
+
+## 关键技术点
+
+- **恢复机制双协议**:`ctx_valid`(协作保存点)/ `frame_valid`(抢占帧),互斥;协作路径接受任一有效,`do_switch` 按机制分发(context_switch / frame_restore)
+- **定时器**:SSTC 直写 `stimecmp`,deadline 递增无累积漂移,长中断关闭后追赶防 tick 风暴
+- **优先级抢占**:2 级(HIGH/LOW),MED-2 即时抢占(不等时间片)
+- **丢失唤醒防护**:`woken` 标志,`block_current` 无条件消费
+
+## 链接脚本符号契约
+
+`_kernel_start/_end`、`_stack_bottom/_top`、`_alloc_start` 等被 entry.S / panic.rs / mmu.rs 引用,改名必须同步修改引用处。
+
+## 关键常量
+
+- 内核链接基址:0x8020_0000(QEMU virt,OpenSBI 跳转地址)
+- RAM:128MB @ 0x8000_0000(可由 FDT 覆盖)
+- 栈:boot 64KB / trap 16KB,各自 4KB guard 页
+- 线程栈:16KB(堆分配)

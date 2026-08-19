@@ -1,1 +1,49 @@
-Welcome to the ignium wiki!
+# Ignium 炬元微内核
+
+> 从零开发、开源的 **Rust 微内核**,面向 **RISC-V 优先**、兼容 **OpenHarmony 生态**。
+> 由商丘炬元科技有限公司开发,Apache-2.0 许可。
+
+## 项目定位
+
+- **纯微内核**:内核只含 IPC / 调度 / 内存 / 能力,不掺兼容代码
+- **兼容策略**:OpenHarmony / POSIX 兼容全部在用户态(syscall 翻译层 + musl + 服务进程)
+- **目标接口**:LiteOS-A 风格 POSIX 子集(接口对齐、代码自研)
+- **架构规划**:RISC-V 优先,x86_64 后期移植
+- **安全**:`unsafe` 限制在最小硬件层,外部 AI 独立审计每轮
+
+## 快速开始(WSL2)
+
+```bash
+sudo apt install -y qemu-system-misc
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+make test       # 编译 + QEMU 冒烟(CI 同款)
+make qemu       # 交互运行
+make gdb        # QEMU + GDB 调试(端口 1234)
+make test-smp   # 多核引导仲裁冒烟
+make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
+```
+
+**质量门禁**:`make clippy`(零警告)/ `make fmt` / `make test` 全绿才能提交。
+
+## 里程碑状态
+
+| 里程碑 | 状态 |
+|---|---|
+| M0 | ✅ QEMU 启动 + UART 打印 |
+| M1 | ✅ trap/定时器/内存管理/分页/内核堆/调度/同步原语 |
+| M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全 |
+| M2 | 🔜 用户进程 + IPC + 能力(含多核前置) |
+| M3 | 用户态服务 + shell |
+| M4 | 健壮性/测试 + OpenHarmony 组件移植 |
+| M5 | x86_64 移植 |
+
+## 导航
+
+- [架构设计](Architecture)
+- [内核模块](Kernel-Modules)
+- [构建与测试](Build-and-Test)
+- [路线图](Roadmap)
+- [RVA23 适配](RVA23)
+- [多核规划](Multi-core-Plan)
+- [外部 AI 审计](External-Audits)
