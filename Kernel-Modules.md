@@ -6,7 +6,7 @@
 |---|---|
 | `main.rs` | 入口 + 启动顺序(依赖关系见注释) |
 | `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值) |
-| `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1) |
+| `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1 + D17:驱动 SSTC/SBI 定时器选择) |
 | `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串) |
 | `entry.S` | `_start`:SIE 清零/gp 初始化/副核停车/清 BSS/设栈/早期 trap stub |
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
@@ -18,15 +18,17 @@
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
 | `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
-| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC/context_switch/frame_restore) |
+| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
 | `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 |
+| `arch/riscv64.rs` 定时器 | D17:`arm_timer` 按能力选 stimecmp 或 SBI;`USE_SSTC` 标志;enable_timer 首次 SBI |
 
 ## 关键技术点
 
 - **恢复机制双协议**:`ctx_valid`(协作保存点)/ `frame_valid`(抢占帧),互斥;协作路径接受任一有效,`do_switch` 按机制分发(context_switch / frame_restore)
-- **定时器**:SSTC 直写 `stimecmp`,deadline 递增无累积漂移,长中断关闭后追赶防 tick 风暴
-- **优先级抢占**:2 级(HIGH/LOW),MED-2 即时抢占(不等时间片)
-- **丢失唤醒防护**:`woken` 标志,`block_current` 无条件消费
+- **定时器(D17)**:首次经 SBI set_timer(通用),FDT `riscv,isa` 检 `sstc` 后切 stimecmp 直写;deadline 递增无漂移 + 追赶防风暴;SBI 失败一次性告警
+- **优先级抢占**:2 级(HIGH/LOW),MED-2 即时抢占(不等时间片);woken 线程抢占登记 D22
+- **丢失唤醒防护**:`woken` 标志,`block_current` 唯一消费(抢占路径由 woken 分支,阻塞路径由醒来路径)
+- **M2 前置**:`mem::alloc_pages_zeroed`(用户页清零 D10)、`mmu::map_user_page`(U 位/拒绝覆盖/参数校验)、线程 TCB 槽复用
 
 ## 链接脚本符号契约
 

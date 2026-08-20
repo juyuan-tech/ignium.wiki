@@ -23,6 +23,9 @@ make test-smp      # 多核引导仲裁冒烟(-smp 4)
 make test-rva23    # RVA23 P1:Zba/Zbb/Zbs+Zicond + -cpu max
 ```
 
+> `test-rva23` 产物在独立 `target-rva23/`(不污染标准 `target/`,
+> 默认 CPU 直跑标准 ELF 始终有效);`make clean` 一并清理。
+
 三条(或五条)全绿才能提交。
 
 ## QEMU 参数

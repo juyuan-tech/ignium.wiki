@@ -20,7 +20,7 @@
 - [ ] **Zicboz** 实现 `mem::zero_page`(无 Zicboz 时回退循环)
 - [ ] **Svpbmt** 为 MMIO/页表页设置内存类型(真机正确性)
 - [ ] **Zacas** 引入双字原子(能力表/无锁队列)
-- [ ] **Sstc** 可选:定时器 stimecmp(QEMU 已支持)
+- [x] ~~Sstc~~ 定时器 stimecmp —— **已实现(D17)**
 
 ### P3(M2+,可选)
 - [ ] Svinval TLB 失效接口
@@ -30,7 +30,9 @@
 ## 约束与决策
 
 - **内核不依赖 V/H**:向量/虚拟化留给用户态/虚拟机层
-- **SBI 定时器 vs Sstc**:SBI 是固件抽象,Sstc 是可选优化;当前主路径 SSTC 直写 stimecmp,无 SSTC 平台(SBI 回退)待 D17
+- **SBI 定时器 vs Sstc**:**D17 已实现** —— 首次定时器一律 SBI(通用,无非法指令风险),
+  经 FDT `riscv,isa` 检测含 `sstc` 才切回 stimecmp 直写(性能);无 SSTC 平台自动用
+  SBI 回退并告警(见 DEFERRED D17)。
 - **双 CPU 基线**:保证"带扩展编译,子集平台仍可运行"(扩展指令仅在使用处出现,且有运行时回退)
 - RVA23 合规的外部证据:CI 在 `-cpu max` 下跑全部测试 + 内核启动输出 ISA 能力表
 
