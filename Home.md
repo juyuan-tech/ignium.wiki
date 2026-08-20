@@ -32,8 +32,8 @@ make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 |---|---|
 | M0 | ✅ QEMU 启动 + UART 打印 |
 | M1 | ✅ trap/定时器/内存管理/分页/内核堆/调度/同步原语 |
-| M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全 |
-| M2 | 🔜 用户进程 + IPC + 能力(含多核前置) |
+| M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全/D17 SSTC+SBI 定时器/D2-D6 |
+| **M2** | 🔜 用户进程 + IPC + 能力(多核前置)*前期准备已启动:设计文档 + T0 地基(用户页清零/页表用户映射契约)* |
 | M3 | 用户态服务 + shell |
 | M4 | 健壮性/测试 + OpenHarmony 组件移植 |
 | M5 | x86_64 移植 |
@@ -44,6 +44,7 @@ make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 - [内核模块](Kernel-Modules)
 - [构建与测试](Build-and-Test)
 - [路线图](Roadmap)
+- [**M2 规划(用户进程/IPC/能力)**](M2-Plan)
 - [RVA23 适配](RVA23)
 - [多核规划](Multi-core-Plan)
 - [外部 AI 审计](External-Audits)
