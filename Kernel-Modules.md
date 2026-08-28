@@ -14,9 +14,10 @@
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
 | `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
-| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分:代码 RX/数据 RW/堆栈 RW) |
+| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验) |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
-| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程) |
+| `syscall.rs` | 用户态系统调用分发(M2 T1:a7 传号、a0 返回,GET_TICKS/EXIT) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
 | `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
 | `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 |
@@ -28,7 +29,10 @@
 - **定时器(D17)**:首次经 SBI set_timer(通用),FDT `riscv,isa` 检 `sstc` 后切 stimecmp 直写;deadline 递增无漂移 + 追赶防风暴;SBI 失败一次性告警
 - **优先级抢占**:2 级(HIGH/LOW),MED-2 即时抢占(不等时间片);woken 线程抢占登记 D22
 - **丢失唤醒防护**:`woken` 标志,`block_current` 唯一消费(抢占路径由 woken 分支,阻塞路径由醒来路径)
-- **M2 前置**:`mem::alloc_pages_zeroed`(用户页清零 D10)、`mmu::map_user_page`(U 位/拒绝覆盖/参数校验)、线程 TCB 槽复用
+- **M2 前置**:`mem::alloc_pages_zeroed`(用户页清零 D10)、`mmu::map_user_page`
+  (U 位/拒绝覆盖/参数 + **物理页范围校验**)、线程 TCB 槽复用
+- **2026-08-28 加固**:`map_user_page` 只接受分配器管理页;ecall 分发前校验 SPP=0;
+  `on_tick` 最高优先级早退;`unmap_4k` 单地址 sfence.vma
 
 ## 链接脚本符号契约
 

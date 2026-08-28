@@ -24,6 +24,9 @@ make test-smp   # 多核引导仲裁冒烟
 make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 ```
 
+> **不想装工具链?** 仓库 `.devcontainer/` 提供 Docker 隔离环境,宿主机零污染:
+> 构建镜像后 `.devcontainer/docker-make.sh test` 即可(详见仓库 README)。
+
 **质量门禁**:`make clippy`(零警告)/ `make fmt` / `make test` 全绿才能提交。
 
 ## 里程碑状态
@@ -33,10 +36,16 @@ make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 | M0 | ✅ QEMU 启动 + UART 打印 |
 | M1 | ✅ trap/定时器/内存管理/分页/内核堆/调度/同步原语 |
 | M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全/D17 SSTC+SBI 定时器/D2-D6 |
-| **M2** | 🔜 用户进程 + IPC + 能力(多核前置)*前期准备已启动:设计文档 + T0 地基(用户页清零/页表用户映射契约)* |
+| **M2** | 🔄 进行中:**T0 ✓ / T1 ✓**(用户态线程 + ecall 系统调用)→ 下一步 **T2(IPC)** |
 | M3 | 用户态服务 + shell |
 | M4 | 健壮性/测试 + OpenHarmony 组件移植 |
 | M5 | x86_64 移植 |
+
+## 近期更新
+
+- **2026-08-28**:安全加固(`map_user_page` 物理页范围校验 / ecall SPP 校验)+
+  性能优化(on_tick 早退 / 单地址 sfence);文档结构规整与路线图补全。
+  详见仓库 `docs/reports/2026-08-28-*.md`。
 
 ## 导航
 

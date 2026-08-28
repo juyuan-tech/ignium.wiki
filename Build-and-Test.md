@@ -3,6 +3,8 @@
 ## 环境
 
 - **开发在 WSL2 (Ubuntu 24.04)**:编译、QEMU 测试、审计
+- **容器替代(宿主机零污染)**:仓库 `.devcontainer/`(Docker:ubuntu:24.04 + Rust 1.97.1 +
+  QEMU,rsproxy 镜像源)—— 构建镜像后 `.devcontainer/docker-make.sh test|clippy|fmt`
 - Windows 侧仅文件编辑与 git,不要尝试在 Windows 直接构建
 - 工具链锁定 **Rust 1.97.1**(rust-toolchain.toml 与 CI 双端同步)
 
@@ -53,6 +55,7 @@ qemu-system-riscv64 -M virt -m 128M -nographic -bios default \
 [000000] [INFO ] M1: kernel heap selftest ok (slab 16B..2KB + page path)
 [000041] [INFO ] M1: scheduler selftest ok (cooperative + preemptive)
 [000043] [INFO ] M1: sync primitives selftest ok (mutex + condvar)
+[000041] [INFO ] M2 T1: user-mode thread ecall ok (user tick=41)
 [000100] [INFO ] uptime: 100 ticks (1000 ms)
 ...
 ```

@@ -19,14 +19,15 @@
 | `docs/M2-DESIGN.md` 设计文档 | ✅ 已入库 |
 | D10 用户页清零 `mem::alloc_pages_zeroed` | ✅ 已实现(+整块清零) |
 | 用户映射契约 `mmu::map_user_page` | ✅ 已实现(vaddr 范围/paddr 对齐/拒绝覆盖/U 位) |
-| 线程 TCB/ID 槽复用(防 MAX_THREADS 硬顶) | 🔜 进行中 |
-| D22 woken 高优抢占(IPC 前置) | 📋 待 T1 |
+| 线程 TCB/ID 槽复用(防 MAX_THREADS 硬顶) | ✅ 已实现(T0 完成) |
+| D22 woken 高优抢占(IPC 前置) | 📋 待 T2 |
 
 ## 实现顺序(里程碑内)
 
-- **T0**:地基(TCB 复用、用户页、页表契约、D22 抢占)
-- **T1**:U/S 切换 + ecall 入口 + syscall 分发 + spawn/exit/wait
-- **T2**:同步 IPC + 寄存器消息 + 能力表 + 优先级继承
+- **T0**:✅ 地基(TCB 复用、用户页、页表契约)已完成
+- **T1**:✅ U/S 切换 + ecall 入口 + syscall 分发 + spawn/exit 已完成
+  (用户线程 U 模式执行、`sys_get_ticks`/`sys_exit`;每进程独立地址空间属 T1 剩余/T2)
+- **T2**:→ 下一步:同步 IPC + 寄存器消息 + 能力表 + 优先级继承
 - **T3**:共享内存大消息、revoke、多核前置并行
 
 ## 关键设计点

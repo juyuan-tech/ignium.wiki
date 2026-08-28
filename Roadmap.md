@@ -16,11 +16,15 @@
 | M1 | trap/定时器/物理内存 buddy/Sv39 分页/内核堆/调度器/同步原语 | ✅ |
 | M1.5 | FDT 解析 + 板级参数运行时化 / 页权限拆分 / 栈守护页 / RVA23 P1 / 压力自检 / 页表接口补全 / D17 SSTC+SBI 定时器双路径 | ✅ |
 
-## M2(进行中:T0 地基)
+## M2(进行中:T0 ✓ / T1 ✓ → 下一步 T2 IPC)
 
-- 设计:`docs/M2-DESIGN.md`(U/S 切换、L1 ABI、IPC、能力、每进程地址空间)
-- T0 已完成:D10 用户页清零、`mmu::map_user_page`(U 位/拒绝覆盖/校验)、线程 TCB 槽复用
-- T0 待办:D22 woken 高优抢占(IPC 前置);然后 T1→T3(见 M2-Plan)
+- 设计:`docs/M2-DESIGN.md`(U/S 切换、L1 ABI、IPC、能力、每进程地址空间),实现顺序 T0→T3
+- **T0 ✓**:D10 用户页清零、`mmu::map_user_page`(U 位/拒绝覆盖/参数 + 物理页范围校验)、
+  线程 TCB/ID 槽复用
+- **T1 ✓**:用户线程 U 模式执行 + ecall 系统调用往返(`sys_get_ticks`/`sys_exit`)、
+  `spawn_user` / `exit_from_trap`(正确帧切换)
+- **T2(下一步)**:同步 IPC + 寄存器消息 + 能力表 + 优先级继承(依赖 D22 woken 抢占,
+  见 M2-Plan)
 
 ## 后续
 
