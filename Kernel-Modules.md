@@ -12,13 +12,13 @@
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
 | `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
 | `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 简化能力表(T2a:grant_cap/cap_target,MAX_CAPS=8) |
-| `ipc.rs` | 同步 IPC(M2 T2a:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno) |
+| `ipc.rs` | 同步 IPC(M2 T2a/T2b:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno;NoPeer 阻塞前登记 PIP 捐赠) |
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
 | `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
 | `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped) |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
-| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占 + T2b PIP 捐赠表/有效优先级) |
 | `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
 | `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
@@ -29,7 +29,7 @@
 
 - **恢复机制双协议**:`ctx_valid`(协作保存点)/ `frame_valid`(抢占帧),互斥;协作路径接受任一有效,`do_switch` 按机制分发(context_switch / frame_restore)
 - **定时器(D17)**:首次经 SBI set_timer(通用),FDT `riscv,isa` 检 `sstc` 后切 stimecmp 直写;deadline 递增无漂移 + 追赶防风暴;SBI 失败一次性告警
-- **优先级抢占**:2 级(HIGH/LOW),MED-2 即时抢占(不等时间片);woken 线程抢占登记 D22
+- **优先级抢占**:3 级(HIGH/MED/LOW),MED-2 即时抢占(不等时间片);woken 线程抢占登记 D22
 - **丢失唤醒防护**:`woken` 标志,`block_current` 唯一消费(抢占路径由 woken 分支,阻塞路径由醒来路径)
 - **M2 前置**:`mem::alloc_pages_zeroed`(用户页清零 D10)、`mmu::map_user_page`
   (U 位/拒绝覆盖/参数 + **物理页范围校验**)、线程 TCB 槽复用
@@ -46,6 +46,12 @@
   `frame_valid || (ctx_valid && woken)`;被唤醒 ctx 线程经 `expand_ctx_to_frame`
   展开为 S 模式帧(sepc=ctx.ra、SPP=1)再 frame_restore;IPC 阻塞唤醒后即可
   抢占忙循环,为优先级继承(T2b)打底。
+- **M2 T2b 优先级继承(PIP)**:`Donation` 捐赠表(按**进程** target,donor 存
+  有效优先级,自然支持近似链);`eff_prio` 有效优先级,`enqueue` 选队与
+  `on_tick` 判抢占均用有效优先级(被抬升者不被中间优先级打断);ipc.rs
+  NoPeer 阻塞前 `donate_on_block`、配对完成 `ipc_wake_with_msg` 撤销。
+  内核线程 IPC 收消息经 `Thread.ipc_msg` + `take_ipc_msg`(帧路径仅用户)。
+  回归:sched self_test 第 7 项 PIP + tests.rs IPC 压力(1000 次配对)。
 - **2026-08-28 加固**:`map_user_page` 只接受分配器管理页;ecall 分发前校验 SPP=0;
   `on_tick` 最高优先级早退;`unmap_4k` 单地址 sfence.vma
 
