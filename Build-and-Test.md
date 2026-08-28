@@ -56,6 +56,7 @@ qemu-system-riscv64 -M virt -m 128M -nographic -bios default \
 [000041] [INFO ] M1: scheduler selftest ok (cooperative + preemptive)
 [000043] [INFO ] M1: sync primitives selftest ok (mutex + condvar)
 [000041] [INFO ] M2 T1: user-mode thread ecall ok (user tick=41)
+[000043] [INFO ] M2: per-process address space ok (2 proc @ same VA, satp switch, guard page)
 [000100] [INFO ] uptime: 100 ticks (1000 ms)
 ...
 ```

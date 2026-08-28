@@ -11,12 +11,13 @@
 | `entry.S` | `_start`:SIE 清零/gp 初始化/副核停车/清 BSS/设栈/早期 trap stub |
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
 | `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
+| `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表,create/root) |
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
 | `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
-| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验) |
+| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped) |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
-| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换) |
 | `syscall.rs` | 用户态系统调用分发(M2 T1:a7 传号、a0 返回,GET_TICKS/EXIT) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
 | `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
@@ -31,6 +32,9 @@
 - **丢失唤醒防护**:`woken` 标志,`block_current` 唯一消费(抢占路径由 woken 分支,阻塞路径由醒来路径)
 - **M2 前置**:`mem::alloc_pages_zeroed`(用户页清零 D10)、`mmu::map_user_page`
   (U 位/拒绝覆盖/参数 + **物理页范围校验**)、线程 TCB 槽复用
+- **M2 T1.5 每进程地址空间**:每进程独立 Sv39 根表(复制内核区,S 权限 U=0),
+  `do_switch`/`on_tick` 按线程 `root` 字段切 satp(`switch_root` 相同则 no-op);
+  用户栈下 4KB 守护页(D20);双进程同 VA 隔离测试过
 - **2026-08-28 加固**:`map_user_page` 只接受分配器管理页;ecall 分发前校验 SPP=0;
   `on_tick` 最高优先级早退;`unmap_4k` 单地址 sfence.vma
 
