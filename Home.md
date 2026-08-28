@@ -36,13 +36,19 @@ make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 | M0 | ✅ QEMU 启动 + UART 打印 |
 | M1 | ✅ trap/定时器/内存管理/分页/内核堆/调度/同步原语 |
 | M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全/D17 SSTC+SBI 定时器/D2-D6 |
-| **M2** | 🔄 进行中:**T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓**(同步 IPC 核心 + 简化能力表 + D22 woken 抢占 + **优先级继承 PIP** + **IPC 压力测试**)→ 下一步 **T3(共享内存大消息/revoke)** |
+| **M2** | 🔄 进行中:**T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓**(同步 IPC 核心 + 简化能力表 + D22 woken 抢占 + **优先级继承 PIP** + **IPC 压力测试** + **多核 bring-up D7/D8/D9**)→ 下一步 **T3b(per-CPU 调度)** |
 | M3 | 用户态服务 + shell |
 | M4 | 健壮性/测试 + OpenHarmony 组件移植 |
 | M5 | x86_64 移植 |
 
 ## 近期更新
 
+- **2026-08-28**:M2 T3a **多核 bring-up** —— 多核前置 D7(per-hart 陷阱栈/
+  sscratch 协议)+ **D8(SBI HSM `hart_start` 副核唤醒**;QEMU+OpenSBI 不会
+  自动释放副核,须显式 HSM 启动)+ D9(控制台锁 + boot 期 `locked_line`
+  整行原子)。4 核 QEMU 全部上线 idle,test-smp 断言 3×`hart N online` +
+  banner `M2 T3a: multi-core boot ok (4 harts online)` 全绿。详见仓库
+  `docs/reports/2026-08-28-m2-t3a-multicore.md`。
 - **2026-08-28**:M2 T2b **优先级继承(PIP)**(按进程捐赠表 + 有效优先级,
   `enqueue` 选队 / `on_tick` 判抢占都用有效优先级;NoPeer 阻塞前登记、
   配对完成撤销)+ **IPC 压力测试**(内核线程 send/recv 环 1000 次,无丢失

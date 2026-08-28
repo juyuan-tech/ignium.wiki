@@ -16,7 +16,7 @@
 | M1 | trap/定时器/物理内存 buddy/Sv39 分页/内核堆/调度器/同步原语 | ✅ |
 | M1.5 | FDT 解析 + 板级参数运行时化 / 页权限拆分 / 栈守护页 / RVA23 P1 / 压力自检 / 页表接口补全 / D17 SSTC+SBI 定时器双路径 | ✅ |
 
-## M2(进行中:T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ → 下一步 T3)
+## M2(进行中:T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓ → 下一步 T3b)
 
 - 设计:`docs/M2-DESIGN.md`(U/S 切换、L1 ABI、IPC、能力、每进程地址空间),实现顺序 T0→T3
 - **T0 ✓**:D10 用户页清零、`mmu::map_user_page`(U 位/拒绝覆盖/参数 + 物理页范围校验)、
@@ -30,7 +30,11 @@
   线程可抢占忙循环)。详见 `docs/reports/2026-08-28-m2-t2a-ipc.md`。
 - **T2b ✓**:优先级继承(PIP,按进程捐赠表 + 有效优先级)+ IPC 压力测试
   (内核线程 send/recv 环 1000 次)。详见 `docs/reports/2026-08-28-m2-t2b-pip.md`。
-- **T3**:共享内存大消息、revoke、多核前置。
+- **T3a ✓**:多核 bring-up —— 多核前置 D7(per-hart 陷阱栈)+ D8(SBI HSM
+  副核唤醒)+ D9(控制台锁)。4 核 QEMU 全部上线 idle,banner
+  `M2 T3a: multi-core boot ok (4 harts online)`。详见
+  `docs/reports/2026-08-28-m2-t3a-multicore.md`。
+- **T3b/T3c**:⏳ D19 per-CPU 调度 / 共享内存大消息 + 能力 revoke/dup。
 
 ## 后续
 

@@ -10,7 +10,7 @@
 - ELF 加载器(RISC-V)
 - **IPC**:同步 + 寄存器消息 + 阻塞/唤醒 + 优先级继承
 - 能力模型简化版(未授权 IPC 被拒)
-- 多核前置:D7 per-hart 陷阱栈 / D8 副核唤醒 / D9 控制台锁 / D19 多核调度
+- 多核前置:D7/D8/D9 ✅ 已完成(T3a)/ D19 ⏳ 待 T3b
 
 ## 前期准备(T0 地基,已启动)
 
@@ -31,7 +31,11 @@
 - **T2a**:✅ 同步 IPC 核心(寄存器消息 5 字 + 阻塞配对 + 简化能力表 + D22
   woken 抢占)已完成
 - **T2b**:✅ 优先级继承(PIP)+ IPC 压力测试已完成
-- **T3**:共享内存大消息、revoke、多核前置并行
+- **T3a**:✅ 多核 bring-up(多核前置 D7 per-hart 陷阱栈 + D8 副核唤醒 + D9
+  控制台锁)已完成 —— SBI HSM `hart_start` 启动副核,test-smp 断言
+  1×`M0: boot ok` + 3×`hart N online` + T3a banner 全绿。
+  详见仓库 `docs/reports/2026-08-28-m2-t3a-multicore.md`
+- **T3b/T3c**:⏳ D19 per-CPU 调度 / 共享内存大消息 + 能力 revoke/dup
 
 ## 关键设计点
 

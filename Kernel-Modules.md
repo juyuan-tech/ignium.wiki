@@ -4,26 +4,26 @@
 
 | 模块 | 职责 |
 |---|---|
-| `main.rs` | 入口 + 启动顺序(依赖关系见注释) |
-| `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值) |
+| `main.rs` | 入口 + 启动顺序(依赖关系见注释)+ T3a 多核:BOOT_SATP/BOOT_RELEASE 发布 + `wake_secondaries`(SBI HSM 启动副核 + 有界等待)+ `secondary_main`(副核上线/idle 停等) |
+| `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值)+ T3a `cpu_count`/`kernel_start_addr` |
 | `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1 + D17:驱动 SSTC/SBI 定时器选择) |
-| `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串) |
-| `entry.S` | `_start`:SIE 清零/gp 初始化/副核停车/清 BSS/设栈/早期 trap stub |
+| `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串/cpu 数) |
+| `entry.S` | `_start`:SIE 清零/gp 初始化/BOOT_LOCK 仲裁/清 BSS/设栈/早期 trap stub;T3a 副核引导:park(轮询 BOOT_RELEASE)+ boot_done(载入 BOOT_SATP + per-hart 栈/陷阱栈 → secondary_main) |
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
 | `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
 | `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 简化能力表(T2a:grant_cap/cap_target,MAX_CAPS=8) |
 | `ipc.rs` | 同步 IPC(M2 T2a/T2b:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno;NoPeer 阻塞前登记 PIP 捐赠) |
-| `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
-| `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
+| `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送)+ T3a D9 `CONSOLE_LOCK`(try_lock + 裸写回退 + `PANIC_OUTPUT`)+ boot 期 `locked_line`(阻塞整行原子) |
+| `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退 + HSM `hart_start` 副核启动 + IPI 保留待 T3b) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
-| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped) |
+| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped)+ T3a per-hart 陷阱/idle 栈守护 unmap |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
 | `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占 + T2b PIP 捐赠表/有效优先级) |
 | `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV) |
-| `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
-| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
-| `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 |
-| `arch/riscv64.rs` 定时器 | D17:`arm_timer` 按能力选 stimecmp 或 SBI;`USE_SSTC` 标志;enable_timer 首次 SBI |
+| `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar + T3a D9 `try_lock`) |
+| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore)+ T3a per-hart 陷阱栈(`init_traps(hartid)`/`read_sscratch`/`hartid()`/per-hart TIMER_DEADLINE) |
+| `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 + T3a per-hart sscratch 协议(帧基址/嵌套检测) |
+| `arch/riscv64.rs` 定时器 | D17:`arm_timer` 按能力选 stimecmp 或 SBI;`USE_SSTC` 标志;enable_timer 首次 SBI;T3a per-hart deadline |
 
 ## 关键技术点
 
@@ -54,6 +54,24 @@
   回归:sched self_test 第 7 项 PIP + tests.rs IPC 压力(1000 次配对)。
 - **2026-08-28 加固**:`map_user_page` 只接受分配器管理页;ecall 分发前校验 SPP=0;
   `on_tick` 最高优先级早退;`unmap_4k` 单地址 sfence.vma
+- **M2 T3a 多核 bring-up**:
+  - **D7 per-hart 陷阱栈**:陷阱/idle 栈 per-hart 数组(stride 32K = 16K 守护
+    + 16K 栈,MAX_HARTS 槽);`sscratch` 协议改版 —— 陷阱外 sscratch = 本
+    hart 槽顶,陷阱内 = 帧基址(每级嵌套更新);`hartid = (sscratch − base)
+    >> 15` 任意时刻可靠(不依赖 tp,用户线程会改 tp)。
+  - **D8 副核唤醒**:QEMU+OpenSBI **不会自动释放副核** —— 副核 warm boot
+    后停在其 HSM 状态机 `sbi_hsm_hart_wait`(等 START_PENDING=2)。boot hart
+    发布 `BOOT_SATP`/`BOOT_RELEASE`(.data)→ 对每个非自身副核
+    `sbi_hsm_hart_start(h, _start, S, h)`(与 Linux 多核引导协议一致);
+    副核进 `_start` → 输 BOOT_LOCK → park 轮询 BOOT_RELEASE → 载 satp 进
+    同一 Sv39 身份映射 → per-hart 栈/陷阱栈 → `secondary_main` → idle。
+    **SBI IPI 实测不能唤醒 HSM 停驻副核**(弃用于 boot;`send_ipi` 保留待
+    T3b 跨核调度唤醒重新验证)。
+  - **D9 控制台锁**:`CONSOLE_LOCK`(try_lock + 裸写回退 + `PANIC_OUTPUT`
+    防 panic 死锁);boot 期整行原子用 `uart::locked_line`(阻塞,仅 SIE 全关
+    窗口安全;曾试"有界重试"实测更糟 —— 慢串口下竞争者重试耗尽全回退)。
+  - **test-smp 断言**:1×`M0: boot ok`(boot hart 不一定是 hart 0)+ 3×
+    `hart N online` + `M2 T3a: multi-core boot ok (4 harts online)` + 无 panic。
 
 ## 链接脚本符号契约
 
@@ -63,5 +81,6 @@
 
 - 内核链接基址:0x8020_0000(QEMU virt,OpenSBI 跳转地址)
 - RAM:128MB @ 0x8000_0000(可由 FDT 覆盖)
-- 栈:boot 64KB / trap 16KB,各自 4KB guard 页
+- 栈:boot 64KB / per-hart 陷阱+idle 栈数组(stride 32K = 16K 守护 + 16K 栈,
+  MAX_HARTS=4 槽;均先于 `_alloc_start`,红线 4 之后无 SHF_ALLOC 段)
 - 线程栈:16KB(堆分配)
