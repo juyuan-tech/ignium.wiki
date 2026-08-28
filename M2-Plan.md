@@ -10,7 +10,7 @@
 - ELF 加载器(RISC-V)
 - **IPC**:同步 + 寄存器消息 + 阻塞/唤醒 + 优先级继承
 - 能力模型简化版(未授权 IPC 被拒)
-- 多核前置:D7/D8/D9 ✅ 已完成(T3a)/ D19 ⏳ 待 T3b
+- 多核前置:D7/D8/D9 ✅ 已完成(T3a)/ D19 ✅ 已完成(T3b)
 
 ## 前期准备(T0 地基,已启动)
 
@@ -35,7 +35,12 @@
   控制台锁)已完成 —— SBI HSM `hart_start` 启动副核,test-smp 断言
   1×`M0: boot ok` + 3×`hart N online` + T3a banner 全绿。
   详见仓库 `docs/reports/2026-08-28-m2-t3a-multicore.md`
-- **T3b/T3c**:⏳ D19 per-CPU 调度 / 共享内存大消息 + 能力 revoke/dup
+- **T3b**:✅ D19 **per-CPU 调度器**已完成 —— per-CPU 就绪队列/亲和性/全局
+  SCHED 锁保留 + `set_affinity` + 副核 `secondary_idle` + 跨核唤醒(SBI IPI
+  + SSIP)。`smp_sched_test` 把线程分配到各在线核 + 确定性覆盖 IPI 链路,
+  banner `M2 T3b: per-CPU sched ok (N harts)`。详见仓库
+  `docs/reports/2026-08-28-m2-t3b-percpu-sched.md`
+- **T3c**:⏳ 共享内存大消息(mmap_share)+ 能力 revoke/dup(syscall 5/6/7)
 
 ## 关键设计点
 

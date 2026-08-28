@@ -16,7 +16,7 @@
 | M1 | trap/定时器/物理内存 buddy/Sv39 分页/内核堆/调度器/同步原语 | ✅ |
 | M1.5 | FDT 解析 + 板级参数运行时化 / 页权限拆分 / 栈守护页 / RVA23 P1 / 压力自检 / 页表接口补全 / D17 SSTC+SBI 定时器双路径 | ✅ |
 
-## M2(进行中:T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓ → 下一步 T3b)
+## M2(进行中:T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓ / T3b ✓ → 下一步 T3c)
 
 - 设计:`docs/M2-DESIGN.md`(U/S 切换、L1 ABI、IPC、能力、每进程地址空间),实现顺序 T0→T3
 - **T0 ✓**:D10 用户页清零、`mmu::map_user_page`(U 位/拒绝覆盖/参数 + 物理页范围校验)、
@@ -34,7 +34,12 @@
   副核唤醒)+ D9(控制台锁)。4 核 QEMU 全部上线 idle,banner
   `M2 T3a: multi-core boot ok (4 harts online)`。详见
   `docs/reports/2026-08-28-m2-t3a-multicore.md`。
-- **T3b/T3c**:⏳ D19 per-CPU 调度 / 共享内存大消息 + 能力 revoke/dup。
+- **T3b ✓**:D19 **per-CPU 调度器**(per-CPU 就绪队列 + 亲和性 + 全局 SCHED
+  锁保留 + 跨核 SBI IPI 唤醒 + `set_affinity`)。`smp_sched_test` 把线程
+  分配到各在线核 + 确定性覆盖 IPI 链路,banner
+  `M2 T3b: per-CPU sched ok (4 harts)`。详见
+  `docs/reports/2026-08-28-m2-t3b-percpu-sched.md`。
+- **T3c**:⏳ 共享内存大消息(mmap_share)+ 能力 revoke/dup(syscall 5/6/7)。
 
 ## 后续
 

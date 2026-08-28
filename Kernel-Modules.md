@@ -4,7 +4,7 @@
 
 | 模块 | 职责 |
 |---|---|
-| `main.rs` | 入口 + 启动顺序(依赖关系见注释)+ T3a 多核:BOOT_SATP/BOOT_RELEASE 发布 + `wake_secondaries`(SBI HSM 启动副核 + 有界等待)+ `secondary_main`(副核上线/idle 停等) |
+| `main.rs` | 入口 + 启动顺序(依赖关系见注释)+ T3a 多核:BOOT_SATP/BOOT_RELEASE 发布 + `wake_secondaries`(SBI HSM 启动副核 + 有界等待)+ T3b `secondary_main`(`enable_timer` + `irq_enable` + `sched::secondary_idle`) |
 | `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值)+ T3a `cpu_count`/`kernel_start_addr` |
 | `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1 + D17:驱动 SSTC/SBI 定时器选择) |
 | `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串/cpu 数) |
@@ -14,14 +14,14 @@
 | `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 简化能力表(T2a:grant_cap/cap_target,MAX_CAPS=8) |
 | `ipc.rs` | 同步 IPC(M2 T2a/T2b:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno;NoPeer 阻塞前登记 PIP 捐赠) |
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送)+ T3a D9 `CONSOLE_LOCK`(try_lock + 裸写回退 + `PANIC_OUTPUT`)+ boot 期 `locked_line`(阻塞整行原子) |
-| `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退 + HSM `hart_start` 副核启动 + IPI 保留待 T3b) |
+| `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退 + HSM `hart_start` 副核启动 + T3b `send_ipi`(SBI_EXT_IPI,跨核调度唤醒已落地)) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
 | `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped)+ T3a per-hart 陷阱/idle 栈守护 unmap |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
-| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占 + T2b PIP 捐赠表/有效优先级) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占 + T2b PIP 捐赠表/有效优先级)+ T3b **per-CPU**(`ready`/`current`/`idle`/`ticks_run` 按 hart,`Thread.hart` 亲和性 + `set_affinity` + `secondary_idle` + 跨核 `wake` 发 IPI) |
 | `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar + T3a D9 `try_lock`) |
-| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore)+ T3a per-hart 陷阱栈(`init_traps(hartid)`/`read_sscratch`/`hartid()`/per-hart TIMER_DEADLINE) |
+| `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore)+ T3a per-hart 陷阱栈(`init_traps(hartid)`/`read_sscratch`/`hartid()`/per-hart TIMER_DEADLINE)+ T3b SSIP 使能(sie.SSIP)+ 软中断分支(scause=1 清 `sip.SSIP` 返回帧) |
 | `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 + T3a per-hart sscratch 协议(帧基址/嵌套检测) |
 | `arch/riscv64.rs` 定时器 | D17:`arm_timer` 按能力选 stimecmp 或 SBI;`USE_SSTC` 标志;enable_timer 首次 SBI;T3a per-hart deadline |
 
@@ -65,13 +65,36 @@
     `sbi_hsm_hart_start(h, _start, S, h)`(与 Linux 多核引导协议一致);
     副核进 `_start` → 输 BOOT_LOCK → park 轮询 BOOT_RELEASE → 载 satp 进
     同一 Sv39 身份映射 → per-hart 栈/陷阱栈 → `secondary_main` → idle。
-    **SBI IPI 实测不能唤醒 HSM 停驻副核**(弃用于 boot;`send_ipi` 保留待
-    T3b 跨核调度唤醒重新验证)。
+    **SBI IPI 不能唤醒 HSM 停驻(M 模式)副核** —— boot 弃用 IPI;但 T3b
+    已重新验证 **IPI 可唤醒 S 模式 wfi 的副核**(跨核调度唤醒)。
   - **D9 控制台锁**:`CONSOLE_LOCK`(try_lock + 裸写回退 + `PANIC_OUTPUT`
     防 panic 死锁);boot 期整行原子用 `uart::locked_line`(阻塞,仅 SIE 全关
     窗口安全;曾试"有界重试"实测更糟 —— 慢串口下竞争者重试耗尽全回退)。
   - **test-smp 断言**:1×`M0: boot ok`(boot hart 不一定是 hart 0)+ 3×
     `hart N online` + `M2 T3a: multi-core boot ok (4 harts online)` + 无 panic。
+- **M2 T3b per-CPU 调度器(D19)**:
+  - **数据结构 per-CPU 化**:`ready: [[VecDeque;3]; MAX_HARTS]`、
+    `current/idle/ticks_run` 数组化;`Thread.hart` = 亲和性(默认创建核)。
+    **全局 SCHED 锁保留** → 无数据竞争,只改语义:线程恒在
+    `ready[threads[id].hart]`,只在亲和核上运行。7 处 ready 触点按线程的
+    hart 索引(非运行核)。
+  - **`secondary_idle(hart)`**:idle 不入就绪队列;`pick_next(hart)` 有就绪
+    → `do_switch`,否则 `wfi`。线程退出/阻塞后回退 `idle[hart]`,按 idle
+    数据有效性二选一恢复回循环:timer 抢占帧(frame_restore)/ 协作切换
+    ctx(context_switch)—— 两条路径实测正确。
+  - **跨核唤醒 = SBI IPI + SSIP**:`wake(id)` 入亲和核队列;目标核 idle 且
+    非本核 → `send_ipi(1<<tgt)`(判定 + 发 IPI 同在 SCHED 锁临界区 → 无
+    丢失唤醒窗口)。`enable_timer` 使能 `sie.SSIP`;trap_handler 增
+    `CAUSE_SUPERVISOR_SOFTWARE = 1` 分支(实测修复:误写 3 是 **M** 模式
+    软中断,会导致 IPI 落入 unhandled → halt 副核),清 `sip.SSIP` 返回
+    原帧,idle 循环重查队列。IPI 失败仅降级 ≤1 tick 定时器唤醒。
+  - **`set_affinity(id, hart)`**:Ready 跨核迁移 / Blocked 改 hart / 其余
+    fail-loudly;供"把线程分配到各核"验收。
+  - **`tests::smp_sched_test`**:阶段 1 对每个在线核 spawn + `set_affinity`,
+    线程写每核 atomic 槽,断言槽 == 亲和核、计数 == 在线核数;阶段 2 用
+    `sched::is_blocked` 等线程真正 Blocked 后跨核 `wake`(确定性覆盖 IPI
+    链路,绕过 woken-flag 竞态)。banner
+    `M2 T3b: per-CPU sched ok (N harts)` 单核/4 核均过。
 
 ## 链接脚本符号契约
 
