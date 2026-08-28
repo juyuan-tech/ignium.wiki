@@ -20,7 +20,7 @@
 | D10 用户页清零 `mem::alloc_pages_zeroed` | ✅ 已实现(+整块清零) |
 | 用户映射契约 `mmu::map_user_page` | ✅ 已实现(vaddr 范围/paddr 对齐/拒绝覆盖/U 位) |
 | 线程 TCB/ID 槽复用(防 MAX_THREADS 硬顶) | ✅ 已实现(T0 完成) |
-| D22 woken 高优抢占(IPC 前置) | 📋 待 T2 |
+| D22 woken 高优抢占(IPC 前置) | ✅ 已实现(T2a) |
 
 ## 实现顺序(里程碑内)
 
@@ -28,15 +28,19 @@
 - **T1**:✅ U/S 切换 + ecall 入口 + syscall 分发 + spawn/exit 已完成
   (用户线程 U 模式执行、`sys_get_ticks`/`sys_exit`)
 - **T1.5**:✅ 每进程独立地址空间(独立 satp 根表 + 切换)+ 用户栈守护页(D20)已完成
-- **T2**:→ 下一步:同步 IPC + 寄存器消息 + 能力表 + 优先级继承
+- **T2a**:✅ 同步 IPC 核心(寄存器消息 5 字 + 阻塞配对 + 简化能力表 + D22
+  woken 抢占)已完成
+- **T2b**:→ 待办:优先级继承(PIP)+ IPC 压力测试
 - **T3**:共享内存大消息、revoke、多核前置并行
 
 ## 关键设计点
 
 - **过渡**:ecall → S trap → 分发 → sret 回用户(SPP=U);跨进程切换换 satp + `sfence.vma`(T1.5 已实现)
 - **内核共享**:每进程页表均映射内核高半区(U=0);用户区 U=1 页级隔离(T1.5 已实现)
-- **IPC**:发送/接收方阻塞等待配对后交换唤醒(基于现有 block/wake)
-- **优先级继承**:IPC 等待时临时提升接收方优先级(依赖 D22)
+- **IPC**:发送/接收方阻塞等待配对后交换唤醒(基于现有 block/wake)。
+  T2a 已落地:`ipc_send(3)`/`ipc_recv(4)` 寄存器消息(a1-a5 5 字)+
+  `PendingSend`/`PendingRecv` FIFO 配对 + 能力授权(未授权 → `-errno`)
+- **优先级继承**:IPC 等待时临时提升接收方优先级(依赖 D22,已就绪)→ T2b
 
 ## 里程碑纪律
 

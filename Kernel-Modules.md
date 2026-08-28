@@ -11,14 +11,15 @@
 | `entry.S` | `_start`:SIE 清零/gp 初始化/副核停车/清 BSS/设栈/早期 trap stub |
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
 | `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
-| `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表,create/root) |
+| `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 简化能力表(T2a:grant_cap/cap_target,MAX_CAPS=8) |
+| `ipc.rs` | 同步 IPC(M2 T2a:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno) |
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送) |
 | `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
 | `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped) |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
-| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换) |
-| `syscall.rs` | 用户态系统调用分发(M2 T1:a7 传号、a0 返回,GET_TICKS/EXIT) |
+| `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占) |
+| `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar) |
 | `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore) |
 | `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 |
@@ -35,6 +36,16 @@
 - **M2 T1.5 每进程地址空间**:每进程独立 Sv39 根表(复制内核区,S 权限 U=0),
   `do_switch`/`on_tick` 按线程 `root` 字段切 satp(`switch_root` 相同则 no-op);
   用户栈下 4KB 守护页(D20);双进程同 VA 隔离测试过
+- **M2 T2a 同步 IPC**:`ipc_send(3)`/`ipc_recv(4)` 寄存器消息(5 字 a1-a5);
+  `PendingSend`/`PendingRecv` FIFO 先到先配;配对唤醒经
+  `ipc_wake_with_msg` 写帧(a0=0、消息、sepc+4);未配对经
+  `block_user_from_trap` 阻塞(帧复制入 TCB,frame_valid=true)。能力表
+  (grant_cap/cap_target)解析目标,未授权 → `-EACCES`/`-EINVAL` 负 errno
+  不阻塞。锁序:TABLE → IPC → SCHED,IPC 锁先释放再取 SCHED。
+- **M2 T2a D22 woken 抢占**:`on_tick`/`pick_next(false)` 候选谓词放宽为
+  `frame_valid || (ctx_valid && woken)`;被唤醒 ctx 线程经 `expand_ctx_to_frame`
+  展开为 S 模式帧(sepc=ctx.ra、SPP=1)再 frame_restore;IPC 阻塞唤醒后即可
+  抢占忙循环,为优先级继承(T2b)打底。
 - **2026-08-28 加固**:`map_user_page` 只接受分配器管理页;ecall 分发前校验 SPP=0;
   `on_tick` 最高优先级早退;`unmap_4k` 单地址 sfence.vma
 
