@@ -4,22 +4,23 @@
 
 | 模块 | 职责 |
 |---|---|
-| `main.rs` | 入口 + 启动顺序(依赖关系见注释)+ T3a 多核:BOOT_SATP/BOOT_RELEASE 发布 + `wake_secondaries`(SBI HSM 启动副核 + 有界等待)+ T3b `secondary_main`(`enable_timer` + `irq_enable` + `sched::secondary_idle`) |
+| `main.rs` | 入口 + 启动顺序(依赖关系见注释)+ T3a 多核:BOOT_SATP/BOOT_RELEASE 发布 + `wake_secondaries`(SBI HSM 启动副核 + 有界等待)+ T3b `secondary_main`(`enable_timer` + `irq_enable` + `sched::secondary_idle`)+ T3c `shm::init`(boot_tests 前容量预留) |
 | `board.rs` | 板级平台参数(FDT 运行时推导,回退 QEMU 默认值)+ T3a `cpu_count`/`kernel_start_addr` |
 | `cpu.rs` | CPU 能力检测与 ISA 诊断(RVA23 P1 + D17:驱动 SSTC/SBI 定时器选择) |
 | `fdt.rs` | FDT 最小解析器(RAM/UART/定时器频率/保留区/ISA 字符串/cpu 数) |
 | `entry.S` | `_start`:SIE 清零/gp 初始化/BOOT_LOCK 仲裁/清 BSS/设栈/早期 trap stub;T3a 副核引导:park(轮询 BOOT_RELEASE)+ boot_done(载入 BOOT_SATP + per-hart 栈/陷阱栈 → secondary_main) |
 | `logger.rs` | 分级日志(error/warn/info/debug/trace + tick) |
 | `panic.rs` | panic:位置/消息/CPU dump/栈水位/双 panic 保护 |
-| `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 简化能力表(T2a:grant_cap/cap_target,MAX_CAPS=8) |
-| `ipc.rs` | 同步 IPC(M2 T2a/T2b:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno;NoPeer 阻塞前登记 PIP 捐赠) |
+| `process.rs` | 进程与每进程独立地址空间(M2 T1.5:id → satp 根表)+ 能力表(T2a grant_cap/cap_target,MAX_CAPS=8;T3c **Cap 枚举化** `Cap::Proc/Shm` + grant_shm_cap + cap_duplicate + cap_revoke + pid_root 非 panic 读取) |
+| `shm.rs` | 共享内存(M2 T3c:`mmap_share` syscall 5 一页物理内存映射进两进程地址空间 `SHM_VA=0x5000_0000`,cap = 共享页所有权,双槽改授 `Cap::Shm`,失败完整回滚;`shm_revoke` 撤双方映射 + 释放页 + 注册表槽式出列 + tlb_flush) |
+| `ipc.rs` | 同步 IPC(M2 T2a/T2b:寄存器消息 5 字 + 阻塞配对 PendingSend/PendingRecv + 能力授权,未授权 → -errno;NoPeer 阻塞前登记 PIP 捐赠;T3c 目标解析匹配 `Cap::Proc`,`Cap::Shm` → `-EINVAL`) |
 | `uart.rs` | NS16550 驱动(DLAB 陷阱 + MMIO fence + 有界发送)+ T3a D9 `CONSOLE_LOCK`(try_lock + 裸写回退 + `PANIC_OUTPUT`)+ boot 期 `locked_line`(阻塞整行原子) |
 | `sbi.rs` | SBI 调用封装(ecall:TIME 扩展定时器回退 + HSM `hart_start` 副核启动 + T3b `send_ipi`(SBI_EXT_IPI,跨核调度唤醒已落地)) |
 | `mem.rs` | buddy 物理内存分配器(order 0-12 + FDT 保留区刻蚀) |
-| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped)+ T3a per-hart 陷阱/idle 栈守护 unmap |
+| `mmu.rs` | Sv39 页表 + 内核身份映射(段级权限拆分)+ M2 用户映射(map_user_page,物理页范围校验)+ 每进程根表(create_user_root/switch_root/is_mapped)+ T3a per-hart 陷阱/idle 栈守护 unmap + T3c `tlb_flush`(共享页 revoke 全量冲刷) |
 | `heap.rs` | 内核堆(slab 16B..2KB + buddy 页路径,#[global_allocator]) |
 | `sched.rs` | 线程调度器(协作+抢占/时间片/优先级/idle/退出,含 spawn_user 用户线程 + 每进程 satp 切换 + IPC 阻塞/唤醒 + D22 woken 抢占 + T2b PIP 捐赠表/有效优先级)+ T3b **per-CPU**(`ready`/`current`/`idle`/`ticks_run` 按 hart,`Thread.hart` 亲和性 + `set_affinity` + `secondary_idle` + 跨核 `wake` 发 IPI) |
-| `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV) |
+| `syscall.rs` | 用户态系统调用分发(M2 T1/T2a:a7 传号、a0 返回,GET_TICKS/EXIT/IPC_SEND/IPC_RECV;T3c 增 SHM_MAP=5/CAP_REVOKE=6/CAP_DUP=7 + `SYS_ERR_*` errno 单一来源) |
 | `sync.rs` | 同步原语(IRQ 安全 SpinLock/阻塞式 Mutex/Condvar + T3a D9 `try_lock`) |
 | `arch/riscv64.rs` | 架构实现(陷阱处理/定时器 SSTC+SBI 双路径/context_switch/frame_restore)+ T3a per-hart 陷阱栈(`init_traps(hartid)`/`read_sscratch`/`hartid()`/per-hart TIMER_DEADLINE)+ T3b SSIP 使能(sie.SSIP)+ 软中断分支(scause=1 清 `sip.SSIP` 返回帧) |
 | `arch/riscv64.S` | 陷阱向量/context_switch/frame_restore/cpu_state 汇编 + T3a per-hart sscratch 协议(帧基址/嵌套检测) |
@@ -95,6 +96,34 @@
     `sched::is_blocked` 等线程真正 Blocked 后跨核 `wake`(确定性覆盖 IPI
     链路,绕过 woken-flag 竞态)。banner
     `M2 T3b: per-CPU sched ok (N harts)` 单核/4 核均过。
+- **M2 T3c 共享内存 + 能力 revoke/dup**:
+  - **Cap 枚举化**:能力槽 `[Option<Cap>; MAX_CAPS]`,`enum Cap { Proc(usize),
+    Shm(usize) }`;`grant_cap`(Proc)签名不变,新增 `grant_shm_cap`;`cap_target`
+    → `Result<Cap, CapError>`;`cap_errno` 统一编码(InvalidSlot/WrongType→
+    EINVAL、NotFound→EACCES、ShmNotFound→ENOENT)。IPC 目标解析只接受
+    `Cap::Proc`,`Cap::Shm` → `-EINVAL`。
+  - **`mmap_share`(syscall 5)**:调用方 `a_slot` 须持 `Cap::Proc(peer)`(定
+    对端 + 授权);`len==4096`(单页,其余 `-EINVAL`);`alloc_pages_zeroed(0)`
+    → 在固定 `SHM_VA=0x5000_0000`(与 0x4000_0000 用户测试段不重叠)分别
+    `map_user_page` 进双 root(U|R|W,任一失败回滚 unmap+free)→ 注册表入列
+    (槽式 id 稳定 + free 池复用,表满回滚 `-ENOMEM`)→ **双槽改授
+    `Cap::Shm(id)`**(覆盖原 Proc cap = 能力即所有权,旧 IPC 许可消失)。
+    失败路径全回滚,不泄漏页、不留半映射。
+  - **`cap_revoke`(syscall 6)**:槽内 `Cap::Shm` → `shm_revoke(id)`(撤双方
+    `SHM_VA` 映射 + 清双方槽 + `free_pages` + 注册表出列 + `tlb_flush`;
+    跨核 shootdown 以 satp 切换全刷简化,真实 shootdown 归 T4);`Cap::Proc`
+    → `clear_cap`(仅清本槽,幂等)。`cap_duplicate`(syscall 7)复制槽值(共享
+    所有权不变)。
+  - **非 panic syscall 路径**:新增 `pid_root(pid) -> Option<usize>`;
+    `mmap_share` 对端 pid / 双槽 / len 全前置校验,用户非法 pid/slot 不触发
+    `root()` panic(fail-loudly 只留给内核自身编程错误)。
+  - **errno 单一来源**:`SYS_ERR_EINVAL/EACCES/ENOENT/ENOMEM` 统一放
+    syscall.rs,ipc.rs 别名与 `process::cap_errno` 全部引用。
+  - **回归**:`boot_shm_test`(建 → A 写 0xA5 → B 读回 + 写 0xB5 → B 用户态
+    revoke → 断言双映射消失/双槽 NotFound/注册表出列)、`boot_cap_test`
+    (Proc cap dup + revoke,dup 副本不受影响)。**实测修复** B 端 S 型 STORE
+    编码 bug:`sw t3, 0(t0)` 误编为 `0x00c2a023`(rs2=a2),正确 `0x01c2a023`
+    (rs2=t3)。
 
 ## 链接脚本符号契约
 

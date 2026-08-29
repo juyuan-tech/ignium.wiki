@@ -10,7 +10,8 @@
 - ELF 加载器(RISC-V)
 - **IPC**:同步 + 寄存器消息 + 阻塞/唤醒 + 优先级继承
 - 能力模型简化版(未授权 IPC 被拒)
-- 多核前置:D7/D8/D9 ✅ 已完成(T3a)/ D19 ✅ 已完成(T3b)
+- 多核前置:D7/D8/D9 ✅ 已完成(T3a)/ D19 ✅ 已完成(T3b);T3 收官
+  (共享内存 + 能力 revoke/dup)✅ 已完成(T3c)
 
 ## 前期准备(T0 地基,已启动)
 
@@ -40,7 +41,13 @@
   + SSIP)。`smp_sched_test` 把线程分配到各在线核 + 确定性覆盖 IPI 链路,
   banner `M2 T3b: per-CPU sched ok (N harts)`。详见仓库
   `docs/reports/2026-08-28-m2-t3b-percpu-sched.md`
-- **T3c**:⏳ 共享内存大消息(mmap_share)+ 能力 revoke/dup(syscall 5/6/7)
+- **T3c**:✅ **共享内存 + 能力 revoke/dup**已完成 —— 新模块 `shm.rs`:
+  `mmap_share`(syscall 5)把一页物理内存映射进两个进程地址空间
+  (`SHM_VA=0x5000_0000`,cap = 共享页所有权,双槽改授 `Cap::Shm`);能力槽
+  Cap 枚举化(`Cap::Proc`/`Cap::Shm`)+ `cap_duplicate`(syscall 7)+
+  `cap_revoke`(syscall 6:Shm → 整页撤销含 tlb_flush,Proc → 清槽);syscall
+  路径 pid/slot 全非 panic 校验。详见仓库
+  `docs/reports/2026-08-29-m2-t3c-sharedmem-cap.md`
 
 ## 关键设计点
 

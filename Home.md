@@ -36,13 +36,21 @@ make test-rva23 # RVA23 P1:Zba/Zbb/Zbs+Zicond 扩展 + -cpu max
 | M0 | ✅ QEMU 启动 + UART 打印 |
 | M1 | ✅ trap/定时器/内存管理/分页/内核堆/调度/同步原语 |
 | M1.5 | ✅ FDT 解析/页权限拆分/栈守护页/RVA23 P1/压力自检/页表接口补全/D17 SSTC+SBI 定时器/D2-D6 |
-| **M2** | 🔄 进行中:**T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓ / T3b ✓**(同步 IPC 核心 + 简化能力表 + D22 woken 抢占 + **优先级继承 PIP** + **IPC 压力测试** + **多核 bring-up D7/D8/D9** + **per-CPU 调度器 D19**)→ 下一步 **T3c(共享内存 + 能力 revoke/dup)** |
+| **M2** | 🔄 进行中:**T0 ✓ / T1 ✓ / T1.5 ✓ / T2a ✓ / T2b ✓ / T3a ✓ / T3b ✓ / T3c ✓**(同步 IPC 核心 + 简化能力表 + D22 woken 抢占 + **优先级继承 PIP** + **IPC 压力测试** + **多核 bring-up D7/D8/D9** + **per-CPU 调度器 D19** + **共享内存 + 能力 revoke/dup**)→ **T3 收官(待 M2 验收)→ 下一步 M3** |
 | M3 | 用户态服务 + shell |
 | M4 | 健壮性/测试 + OpenHarmony 组件移植 |
 | M5 | x86_64 移植 |
 
 ## 近期更新
 
+- **2026-08-29**:M2 T3c **共享内存 + 能力 revoke/dup**(T3 收官)—— 新模块
+  `shm.rs`:`mmap_share`(syscall 5)把一页物理内存映射进两个进程地址空间
+  (`SHM_VA=0x5000_0000`,cap = 共享页所有权,双槽改授 `Cap::Shm`,失败完整
+  回滚);能力槽 Cap 枚举化 + `cap_duplicate`(syscall 7)+ `cap_revoke`
+  (syscall 6:Shm → 撤双方映射 + 释放页 + 注册表出列 + tlb_flush,Proc → 清
+  槽);syscall 路径 pid/slot 全非 panic 校验(`pid_root`)。实测修复
+  `boot_shm_test` B 端 S 型 STORE 编码 bug(`sw t3` rs2 错写 → 正确
+  `0x01c2a023`)。详见仓库 `docs/reports/2026-08-29-m2-t3c-sharedmem-cap.md`。
 - **2026-08-28**:M2 T3b **per-CPU 调度器(D19)** —— 就绪队列/current/idle/
   时间片按 hart 分片 + 线程亲和性(`set_affinity`,全局 SCHED 锁保留)+ 副核
   `secondary_idle` + **跨核唤醒 = SBI IPI + SSIP**(scause=1 软中断分支;判定

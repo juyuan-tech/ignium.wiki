@@ -1,7 +1,14 @@
 # 多核规划
 
-## 现状(截至 M2 T3b)
+## 现状(截至 M2 T3c)
 
+- **共享内存 + 能力 revoke/dup(T3c)**:`mmap_share` 把一页物理内存映射进两
+  进程地址空间(U 权限,cap = 共享页所有权);`cap_revoke` 对 `Cap::Shm` 撤
+  双方 `SHM_VA` 映射 + 释放物理页 + 注册表出列,随后以"satp 切换全刷 + 本核
+  `sfence.vma`"兜底(**跨核 TLB shootdown 简化**:M2 单页共享、revoke 即销毁页,
+  无残留映射复用 —— 真实多核 shootdown 归 T4)。test-smp(-smp 4)断言 T3c 双
+  banner(`M2 T3c: shared mem ok` / `M2 T3c: cap dup/revoke ok`)全绿,revoke
+  后双 root `is_mapped(SHM_VA)==false` + 双槽失效 + 注册表出列。
 - **per-CPU 调度完成(D19,T3b)**:调度器按 hart 分片 ——
   `ready: [[VecDeque;3]; MAX_HARTS]`、`current/idle/ticks_run` 数组化;
   `Thread.hart` = 亲和性(默认创建核)。**全局 SCHED 锁保留** → 无数据竞争,
@@ -38,7 +45,7 @@
   secondary_idle 循环:timer 抢占帧(frame_restore)/ 协作切换保存的 ctx
   (context_switch) —— 两条路径实测均正确。
 
-## 多核前置任务(D7/D8/D9 已完成,D19 待 T3b)
+## 多核前置任务(D7/D8/D9/D19 全部完成)
 
 | # | 任务 | 状态 |
 |---|---|---|
@@ -75,4 +82,5 @@
 
 详见仓库 `docs/DEFERRED.md`、`docs/M2-DESIGN.md` 与
 `docs/reports/2026-08-28-m2-t3a-multicore.md`、
-`docs/reports/2026-08-28-m2-t3b-percpu-sched.md`。
+`docs/reports/2026-08-28-m2-t3b-percpu-sched.md`、
+`docs/reports/2026-08-29-m2-t3c-sharedmem-cap.md`。
